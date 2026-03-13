@@ -60,6 +60,12 @@ Welcome to the Redmine-MCP-Server wiki!
 
 # **Claude Configuration**
 
+Claude → Settings → Developer → Local MCP Servers
+
+Click Edit Config
+
+C:\Users\<username>\AppData\Roaming\Claude\claude_desktop_config.json
+
 # *claude_desktop_config.json*
 
 
