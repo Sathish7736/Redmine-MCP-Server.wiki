@@ -29,21 +29,15 @@ Welcome to the Redmine-MCP-Server wiki!
 
 # **Architecture**
 
-Claude Desktop
-      │
-      │ MCP JSON-RPC
-      ▼
-Local MCP Server (Node.js)
-      │
-      │ HTTPS + Client Certificate
-      ▼
-Redmine REST API
-https://mcs01.guixt.com
+
+<img width="1026" height="507" alt="image" src="https://github.com/user-attachments/assets/e0815047-073d-40e3-8c72-f32cd0f6d52d" />
 
 
 
-# **Requirements**
+# **System Requirements**
 
+
+<img width="1089" height="357" alt="image" src="https://github.com/user-attachments/assets/e3ebf8e8-0901-48e8-8559-46c1820d0a4b" />
 
 
 # **Setup Guide**
@@ -65,19 +59,12 @@ https://mcs01.guixt.com
 
 
 # **Claude Configuration**
- 
-claude_desktop_config.json
 
-{
-  "mcpServers": {
-    "redmine": {
-      "command": "C:\\Program Files\\nodejs\\node.exe",
-      "args": [
-        "C:\\redmine-mcp\\server.mjs"
-      ]
-    }
-  }
-}
+# *claude_desktop_config.json*
+
+
+<img width="938" height="407" alt="image" src="https://github.com/user-attachments/assets/d06eee7d-a882-4013-a3ac-2383c48996ff" />
+
 
 
 
@@ -260,33 +247,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
     }
 
-    /* -----------------------------
-       CREATE ISSUE
-    ----------------------------- */
-
-    /*if (tool === "create_redmine_issue") {
-
-      const response = await axios.post(
-        `${REDMINE_URL}/issues.json?key=${API_KEY}`,
-        {
-          issue: {
-            project_id: args.project_id,
-            subject: args.subject,
-            description: args.description
-          }
-        },
-        { httpsAgent }
-      );
-
-      return {
-        content: [{
-          type: "text",
-          text: JSON.stringify(response.data, null, 2)
-        }]
-      };
-
-    }*/
-
+   
     /* -----------------------------
    CREATE ISSUE
 ----------------------------- */
@@ -335,35 +296,6 @@ if (tool === "create_redmine_issue") {
 
 }
 
-    /* -----------------------------
-       CREATE STICKY NOTE
-    ----------------------------- */
-
-    /*if (tool === "create_sticky_note") {
-
-      const response = await axios.post(
-        `${REDMINE_URL}/issues.json?key=${API_KEY}`,
-        {
-          issue: {
-            project_id: args.project_id,
-            subject: `📌 Sticky Note: ${args.title}`,
-            description: args.content
-          }
-        },
-        { httpsAgent }
-      );
-
-      return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            message: "Sticky note created",
-            issue_id: response.data.issue.id
-          }, null, 2)
-        }]
-      };
-
-    }*/
 
     /* -----------------------------
    CREATE STICKY NOTE
