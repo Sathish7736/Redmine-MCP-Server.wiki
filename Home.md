@@ -90,14 +90,14 @@ import {
 console.error("Redmine MCP Server Starting...");
 
 /* -----------------------------
-   Redmine Configuration
+   REDMINE CONFIG
 ----------------------------- */
 
 const REDMINE_URL = "https://mcs01.guixt.com";
-const API_KEY = "Your_API_Key";
+const API_KEY = "e70ef2ceb141a3a8e1cd252a7cb32e3ff0ae80f0";
 
 /* -----------------------------
-   Client Certificate
+   CLIENT CERTIFICATE
 ----------------------------- */
 
 const httpsAgent = new https.Agent({
@@ -107,11 +107,60 @@ const httpsAgent = new https.Agent({
 });
 
 /* -----------------------------
-   MCP Server
+   PROJECT CACHE
+----------------------------- */
+
+let projectCache = null;
+
+/* -----------------------------
+   RESOLVE PROJECT NAME → ID
+----------------------------- */
+
+async function resolveProjectId(projectInput) {
+
+  if (!projectCache) {
+
+    const response = await axios.get(
+      `${REDMINE_URL}/projects.json?limit=1000&key=${API_KEY}`,
+      { httpsAgent }
+    );
+
+    projectCache = response.data.projects || [];
+  }
+
+  const input = projectInput.toLowerCase();
+
+  let match = projectCache.find(
+    p => p.identifier?.toLowerCase() === input
+  );
+
+  if (match) return match.id;
+
+  match = projectCache.find(
+    p => p.name?.toLowerCase() === input
+  );
+
+  if (match) return match.id;
+
+  const matches = projectCache.filter(
+    p => p.name?.toLowerCase().includes(input)
+  );
+
+  if (matches.length === 1)
+    return matches[0].id;
+
+  if (matches.length > 1)
+    throw new Error("Multiple projects matched.");
+
+  throw new Error(`Project not found: ${projectInput}`);
+}
+
+/* -----------------------------
+   MCP SERVER INIT
 ----------------------------- */
 
 const server = new Server(
-  { name: "redmine-mcp", version: "1.0.0" },
+  { name: "redmine-mcp", version: "2.1.0" },
   { capabilities: { tools: {} } }
 );
 
@@ -121,42 +170,35 @@ const server = new Server(
 
 server.setRequestHandler(ListToolsRequestSchema, async () => {
 
-  console.error("Claude requested tool list");
-
   return {
+
     tools: [
 
       {
         name: "get_redmine_issues",
-        description: "Fetch Redmine issues with pagination",
+        description: "Fetch Redmine issues with filters",
         inputSchema: {
           type: "object",
           properties: {
-            limit: {
-              type: "number",
-              description: "Number of issues to fetch",
-              default: 100
-            },
-            offset: {
-              type: "number",
-              description: "Pagination offset",
-              default: 0
-            }
-          }
-        }
-      },
 
-      {
-        name: "create_redmine_issue",
-        description: "Create a Redmine issue",
-        inputSchema: {
-          type: "object",
-          properties: {
-            project_id: { type: "string" },
-            subject: { type: "string" },
-            description: { type: "string" }
-          },
-          required: ["project_id","subject"]
+            limit: { type: "number", default: 100 },
+            offset: { type: "number", default: 0 },
+
+            assigned_to: {
+              type: "string",
+              description: "Filter by assignee id"
+            },
+
+            created_after: { type: "string" },
+            created_before: { type: "string" },
+
+            updated_after: { type: "string" },
+            updated_before: { type: "string" },
+
+            closed_after: { type: "string" },
+            closed_before: { type: "string" }
+
+          }
         }
       },
 
@@ -198,10 +240,45 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           },
           required: ["issue_id","comment"]
         }
+      },
+
+      {
+        name: "get_time_entries",
+        description: "Fetch Redmine time entries (work logs)",
+        inputSchema: {
+          type: "object",
+          properties: {
+
+            user_id: { type: "number" },
+
+            project_id: { type: "string" },
+
+            from_date: { type: "string" },
+            to_date: { type: "string" },
+
+            limit: { type: "number", default: 100 },
+            offset: { type: "number", default: 0 }
+
+          }
+        }
+      },
+
+      {
+        name: "get_project_members",
+        description: "Retrieve members of a project",
+        inputSchema: {
+          type: "object",
+          properties: {
+            project_id: { type: "string" }
+          },
+          required: ["project_id"]
+        }
       }
 
     ]
+
   };
+
 });
 
 /* -----------------------------
@@ -213,12 +290,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const tool = request.params.name;
   const args = request.params.arguments || {};
 
-  console.error("Tool called:", tool);
-
   try {
 
     /* -----------------------------
-       GET ISSUES (Pagination)
+       GET REDMINE ISSUES
     ----------------------------- */
 
     if (tool === "get_redmine_issues") {
@@ -226,10 +301,32 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const limit = args.limit || 100;
       const offset = args.offset || 0;
 
-      const response = await axios.get(
-        `${REDMINE_URL}/issues.json?status_id=*&limit=${limit}&offset=${offset}&key=${API_KEY}`,
-        { httpsAgent }
-      );
+      let url = `${REDMINE_URL}/issues.json?status_id=*`;
+
+      if (args.assigned_to)
+        url += `&assigned_to_id=${args.assigned_to}`;
+
+      if (args.created_after)
+        url += `&created_on=>=${args.created_after}`;
+
+      if (args.created_before)
+        url += `&created_on=<=${args.created_before}`;
+
+      if (args.updated_after)
+        url += `&updated_on=>=${args.updated_after}`;
+
+      if (args.updated_before)
+        url += `&updated_on=<=${args.updated_before}`;
+
+      if (args.closed_after)
+        url += `&closed_on=>=${args.closed_after}`;
+
+      if (args.closed_before)
+        url += `&closed_on=<=${args.closed_before}`;
+
+      url += `&limit=${limit}&offset=${offset}&key=${API_KEY}`;
+
+      const response = await axios.get(url, { httpsAgent });
 
       const issues = response.data.issues || [];
 
@@ -238,129 +335,40 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           type: "text",
           text: JSON.stringify({
             total: response.data.total_count,
-            limit,
-            offset,
             issues: issues.map(i => ({
               id: i.id,
               subject: i.subject,
               project: i.project?.name,
               status: i.status?.name,
-              assigned_to: i.assigned_to?.name
+              assigned_to: i.assigned_to?.name,
+              created_on: i.created_on,
+              updated_on: i.updated_on,
+              closed_on: i.closed_on
             }))
           }, null, 2)
         }]
       };
-
     }
 
-   
     /* -----------------------------
-   CREATE ISSUE
------------------------------ */
-
-if (tool === "create_redmine_issue") {
-
-  try {
-
-    const response = await axios.post(
-      `${REDMINE_URL}/issues.json?key=${API_KEY}`,
-      {
-        issue: {
-          project_id: args.project_id,
-          tracker_id: 1,
-          status_id: 1,
-          priority_id: 2,
-          subject: args.subject,
-          description: args.description || ""
-        }
-      },
-      { httpsAgent }
-    );
-
-    return {
-      content: [{
-        type: "text",
-        text: JSON.stringify({
-          message: "Issue created successfully",
-          issue_id: response.data.issue.id
-        }, null, 2)
-      }]
-    };
-
-  } catch (error) {
-
-    console.error("Redmine API Error:", error.response?.data || error.message);
-
-    return {
-      content: [{
-        type: "text",
-        text: JSON.stringify(error.response?.data || error.message, null, 2)
-      }]
-    };
-
-  }
-
-}
-
-
-    /* -----------------------------
-   CREATE STICKY NOTE
------------------------------ */
-
-if (tool === "create_sticky_note") {
-
-  try {
-
-    const response = await axios.post(
-      `${REDMINE_URL}/issues.json?key=${API_KEY}`,
-      {
-        issue: {
-          project_id: args.project_id,       // project identifier
-          tracker_id: 1,                     // required tracker
-          status_id: 1,                      // required status (New)
-          priority_id: 2,                    // Normal priority
-          subject: `📌 Sticky Note: ${args.title}`,
-          description: args.content || "Sticky note created via MCP"
-        }
-      },
-      { httpsAgent }
-    );
-
-    return {
-      content: [{
-        type: "text",
-        text: JSON.stringify({
-          message: "Sticky note created successfully",
-          issue_id: response.data.issue.id,
-          subject: response.data.issue.subject
-        }, null, 2)
-      }]
-    };
-
-  } catch (error) {
-
-    console.error("Redmine API Error:", error.response?.data || error.message);
-
-    return {
-      content: [{
-        type: "text",
-        text: JSON.stringify(error.response?.data || error.message, null, 2)
-      }]
-    };
-
-  }
-
-}
-    /* -----------------------------
-       UPDATE STATUS
+       CREATE STICKY NOTE
     ----------------------------- */
 
-    if (tool === "update_issue_status") {
+    if (tool === "create_sticky_note") {
 
-      await axios.put(
-        `${REDMINE_URL}/issues/${args.issue_id}.json?key=${API_KEY}`,
+      const projectId = await resolveProjectId(args.project_id);
+
+      const response = await axios.post(
+        `${REDMINE_URL}/issues.json?key=${API_KEY}`,
         {
-          issue: { status_id: args.status_id }
+          issue: {
+            project_id: projectId,
+            tracker_id: 1,
+            status_id: 1,
+            priority_id: 2,
+            subject: `📌 Sticky Note: ${args.title}`,
+            description: args.content || ""
+          }
         },
         { httpsAgent }
       );
@@ -368,10 +376,26 @@ if (tool === "create_sticky_note") {
       return {
         content: [{
           type: "text",
-          text: "Issue status updated"
+          text: JSON.stringify(response.data, null, 2)
         }]
       };
+    }
 
+    /* -----------------------------
+       UPDATE ISSUE STATUS
+    ----------------------------- */
+
+    if (tool === "update_issue_status") {
+
+      await axios.put(
+        `${REDMINE_URL}/issues/${args.issue_id}.json?key=${API_KEY}`,
+        { issue: { status_id: args.status_id } },
+        { httpsAgent }
+      );
+
+      return {
+        content: [{ type: "text", text: "Issue status updated" }]
+      };
     }
 
     /* -----------------------------
@@ -382,32 +406,81 @@ if (tool === "create_sticky_note") {
 
       await axios.put(
         `${REDMINE_URL}/issues/${args.issue_id}.json?key=${API_KEY}`,
-        {
-          issue: { notes: args.comment }
-        },
+        { issue: { notes: args.comment } },
+        { httpsAgent }
+      );
+
+      return {
+        content: [{ type: "text", text: "Comment added successfully" }]
+      };
+    }
+
+    /* -----------------------------
+       GET TIME ENTRIES
+    ----------------------------- */
+
+    if (tool === "get_time_entries") {
+
+      const limit = args.limit || 100;
+      const offset = args.offset || 0;
+
+      let url = `${REDMINE_URL}/time_entries.json?`;
+
+      if (args.user_id)
+        url += `user_id=${args.user_id}&`;
+
+      if (args.project_id) {
+        const projectId = await resolveProjectId(args.project_id);
+        url += `project_id=${projectId}&`;
+      }
+
+      if (args.from_date)
+        url += `from=${args.from_date}&`;
+
+      if (args.to_date)
+        url += `to=${args.to_date}&`;
+
+      url += `limit=${limit}&offset=${offset}&key=${API_KEY}`;
+
+      const response = await axios.get(url, { httpsAgent });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify(response.data, null, 2)
+        }]
+      };
+    }
+
+    /* -----------------------------
+       GET PROJECT MEMBERS
+    ----------------------------- */
+
+    if (tool === "get_project_members") {
+
+      const projectId = await resolveProjectId(args.project_id);
+
+      const response = await axios.get(
+        `${REDMINE_URL}/projects/${projectId}/memberships.json?key=${API_KEY}`,
         { httpsAgent }
       );
 
       return {
         content: [{
           type: "text",
-          text: "Comment added"
+          text: JSON.stringify(response.data.memberships, null, 2)
         }]
       };
-
     }
 
   } catch (error) {
 
-    console.error("Redmine API Error:", error.message);
-
     return {
       content: [{
         type: "text",
-        text: error.message
+        text: JSON.stringify(error.response?.data || error.message, null, 2)
       }]
     };
-
   }
 
 });
@@ -421,7 +494,3 @@ const transport = new StdioServerTransport();
 await server.connect(transport);
 
 console.error("Redmine MCP Server Ready");
-
-
-
-
