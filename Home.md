@@ -94,7 +94,7 @@ console.error("Redmine MCP Server Starting...");
 ----------------------------- */
 
 const REDMINE_URL = "https://mcs01.guixt.com";
-const API_KEY = "e70ef2ceb141a3a8e1cd252a7cb32e3ff0ae80f0";
+const API_KEY = "your_api_key";
 
 /* -----------------------------
    CLIENT CERTIFICATE
